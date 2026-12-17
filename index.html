@@ -134,6 +134,7 @@
     }
 
     .nav.has-bg a { color: var(--text-light); }
+    .nav-art { display: none; }
     .nav a.active { color: var(--gold); font-weight: 500; }
     .nav.has-bg a.active { color: var(--gold-dark); }
 
@@ -3098,19 +3099,31 @@
         transition: color 0.3s, transform 0.3s;
       }
 
-      .nav a::before {
-        font-size: 1.1rem;
-        display: block;
-        font-style: normal;
-        font-family: initial;
-        line-height: 1;
-        transition: transform 0.3s ease;
+      .nav a[data-page] {
+        min-width: 0;
+        padding: 0.42rem 0.1rem 0.7rem !important;
+        gap: 0.18rem;
+        white-space: nowrap;
       }
-
-      .nav a[data-page="home"]::before { content: "💒"; }
-      .nav a[data-page="invitation"]::before { content: "💍"; }
-      .nav a[data-page="paris"]::before { content: "🎞️"; }
-      .nav a[data-page="studio"]::before { content: "🌸"; }
+      .nav-art {
+        display: block;
+        width: 27px;
+        height: 27px;
+        pointer-events: none;
+        color: #835465;
+        --petal: #f7cfda;
+        --berry: #c66a87;
+        transition: transform 0.25s ease, color 0.25s ease;
+      }
+      .nav a.active .nav-art {
+        transform: translateY(-1px) scale(1.09);
+        color: #903554;
+        --petal: #f5a4bb;
+        --berry: #ae355f;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .nav-art { transition: none; }
+      }
 
       /* Active indicator dot + highlight */
       .nav a::after {
@@ -3179,10 +3192,6 @@
       .nav a.active {
         color: var(--gold-dark) !important;
         font-weight: 600;
-      }
-
-      .nav a.active::before {
-        transform: scale(1.2);
       }
 
       .nav a.active::after {
@@ -3724,9 +3733,7 @@
         padding: 0.6rem 0.3rem 0.5rem;
       }
 
-      .nav a::before {
-        font-size: 0.95rem;
-      }
+      .nav-art { width: 24px; height: 24px; }
     }
 
     /* --- Landscape phone --- */
@@ -4257,8 +4264,25 @@
 
   <!-- Navigation -->
   <nav class="nav" id="nav">
-    <a data-page="home" class="active">首頁</a>
-    <a data-page="invitation">婚宴資訊</a>
+    <a data-page="home" class="active">
+      <svg class="nav-art" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">
+        <path fill="#fffaf5" d="M5 14 16 5l11 9v14H5Z"/>
+        <path fill="var(--petal)" d="M2 15 16 2.8 30 15l-2.4 2L16 7 4.4 17Z"/>
+        <path fill="var(--petal)" d="M11.8 28v-5.5a4.2 4.2 0 0 1 8.4 0V28"/>
+        <path d="M3 28h26M16 22v6M8.4 20v3m15.2-3v3"/>
+        <path fill="var(--berry)" stroke="none" d="M16 17.3c-1.3-1-4.2-2.8-4.2-4.6 0-2.3 2.9-3.1 4.2-1.2 1.3-1.9 4.2-1.1 4.2 1.2 0 1.8-2.9 3.6-4.2 4.6Z"/>
+      </svg>
+      首頁</a>
+    <a data-page="invitation">
+      <svg class="nav-art" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">
+        <path fill="var(--petal)" d="m2.5 13 12-9a2.5 2.5 0 0 1 3 0l12 9v13h-27Z"/>
+        <rect fill="#fffdf8" x="7" y="6.5" rx="1.6" width="18" height="18"/>
+        <path d="M11.5 10.7h9M13.5 14h5" stroke="#c38a53"/>
+        <path fill="#fff9f5" d="m2.5 13 13.5 9 13.5-9v12.5a2 2 0 0 1-2 2h-23a2 2 0 0 1-2-2Z"/>
+        <path fill="var(--petal)" d="m4 27 12-8.2L28 27"/>
+        <path fill="var(--berry)" stroke="#fff9f5" stroke-width="1.2" d="M16 25s-5.4-3.4-5.4-6c0-3.3 3.9-4.1 5.4-1.8 1.5-2.3 5.4-1.5 5.4 1.8 0 2.6-5.4 6-5.4 6Z"/>
+      </svg>
+      婚宴資訊</a>
     <a class="seat-search-btn" id="seatSearchBtnDesktop" role="button" tabindex="0">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       座位查詢
@@ -4266,8 +4290,30 @@
     <a class="seat-search-fab" id="seatSearchBtnMobile" role="button" tabindex="0">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     </a>
-    <a data-page="paris">棚拍婚紗</a>
-    <a data-page="studio">外景婚紗</a>
+    <a data-page="paris">
+      <svg class="nav-art" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">
+        <path fill="var(--petal)" d="M5 10V7h4v3m1 0 2.2-4.5h7.6L22 10"/>
+        <rect x="2" y="9.5" width="28" height="17.5" rx="3.4" fill="#fffaf4"/>
+        <path fill="var(--petal)" stroke="none" d="M3 14h26v9H3Z"/>
+        <circle cx="16" cy="18" r="7.1" fill="#fffaf4"/>
+        <circle cx="16" cy="18" r="4.4" fill="var(--berry)" stroke="none"/>
+        <path d="M13.5 18q.4-2 2.5-2.4" stroke="#fff" stroke-width="1.5"/>
+        <path d="m26 1.5 1.1 3.1 3.1 1-3.1 1.1L26 10l-1.1-3.3-3.1-1.1 3.1-1Z" fill="#e2a453" stroke="none"/>
+      </svg>
+      棚拍婚紗</a>
+    <a data-page="studio">
+      <svg class="nav-art" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false">
+        <g transform="rotate(9 16 16)">
+        <rect x="4.5" y="3" width="23" height="26" rx="2" fill="#fffdf7"/>
+        <rect x="7.7" y="6.3" width="16.6" height="15.8" rx=".9" fill="#fff1e4" stroke-width="1.3"/>
+        <circle cx="18.9" cy="10.9" r="2.8" fill="#e4a253" stroke="none"/>
+        <path fill="var(--petal)" d="m8 18 5.2-6 8.5 10H8Z"/>
+        <path fill="var(--berry)" d="m12.7 22 8-7.7 3.4 3.6V22Z"/>
+        <path d="M14 25.5h4" stroke="var(--berry)"/>
+        </g>
+        <path fill="#d69b55" stroke="#fff6ed" stroke-width=".8" d="m5 4 1.4 4L10 9.3l-3.6 1.2L5 15l-1.4-4.5L0 9.3 3.6 8Z"/>
+      </svg>
+      外景婚紗</a>
   </nav>
 
   <!-- Side Dots -->
@@ -5042,6 +5088,7 @@
 
       // Phase 2: After curtain covers screen, swap pages
       function onCurtainInDone() {
+        clearTimeout(inFallback);
         panel.removeEventListener('animationend', onCurtainInDone);
         requestAnimationFrame(() => {
           document.getElementById('page-' + currentPage).classList.remove('active');
@@ -5063,19 +5110,20 @@
           requestAnimationFrame(() => {
             curtain.className = 'curtain animating-out';
             function onCurtainOutDone() {
+              clearTimeout(outFallback);
               panel.removeEventListener('animationend', onCurtainOutDone);
               curtain.className = 'curtain';
               isTransitioning = false;
             }
             panel.addEventListener('animationend', onCurtainOutDone, { once: true });
             // Safety fallback
-            setTimeout(() => { if (isTransitioning) { curtain.className = 'curtain'; isTransitioning = false; } }, 600);
+            const outFallback = setTimeout(onCurtainOutDone, 600);
           });
         });
       }
       panel.addEventListener('animationend', onCurtainInDone, { once: true });
       // Safety fallback
-      setTimeout(() => { if (isTransitioning && curtain.className === 'curtain animating') onCurtainInDone(); }, 600);
+      const inFallback = setTimeout(onCurtainInDone, 600);
     }
 
     document.querySelectorAll('[data-page]').forEach(el => {
