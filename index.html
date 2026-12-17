@@ -4678,18 +4678,9 @@
       });
     }
 
-    // 每個字元對應一個連號檔案，l 為橫圖，p 為直圖。
-    const photoDirections = {"1": "lpppppplpplpplplppppp", "2": "pppplppplplllpplpplppppplppllllpppplllpp"};
     const photoOrientation = new Map();
-    function album(folder) {
-      return Array.from(photoDirections[folder], (direction, i) => {
-        const base = 'photos/' + folder + '-' + (i + 1);
-        const src = base + '.webp';
-        photoOrientation.set(src, direction);
-        return {src, thumb: base + '-s.webp'};
-      });
-    }
-
+    let galleryRevision = 0;
+    let gallerySignature = '';
     // ===== 已使用的 Hero 背景圖追蹤（避免重複）=====
     var usedHeroBgImages = [];
 
@@ -4890,11 +4881,14 @@
           imgToUse = null;
         }
 
+        const revision = galleryRevision;
         function applySlide() {
+          if (revision !== galleryRevision || paused) return;
           if (prevSlide) prevSlide.remove();
           if (currentSlide) { currentSlide.classList.remove('active'); prevSlide = currentSlide; }
           currentSlide = createSlide(nextSrc);
           requestAnimationFrame(() => {
+            if (revision !== galleryRevision || !currentSlide) return;
             currentSlide.classList.add('active');
             // 首張圖就緒 → 通知 loader 可以關閉
             signalFirstHeroReady();
@@ -4935,13 +4929,16 @@
 
       return {
         setImages: function(images) {
+          stopTimer();
+          heroBg.replaceChildren();
+          prevSlide = currentSlide = prefetchedSrc = prefetchedImg = null;
           allImages = images;
           landscapeImages = images.filter(src => photoOrientation.get(src) === 'l');
           portraitImages = images.filter(src => photoOrientation.get(src) === 'p');
           shuffled = shuffle(getPool());
           index = 0;
-          showNext();
-          startTimer();
+          if (!images.length) { signalFirstHeroReady(); return; }
+          if (!paused) { showNext(); startTimer(); }
         },
         pause: function() {
           paused = true;
@@ -4949,7 +4946,8 @@
         },
         resume: function() {
           paused = false;
-          startTimer();
+          if (!currentSlide) showNext();
+          if (allImages.length) startTimer();
         }
       };
     })();
@@ -5477,9 +5475,11 @@
       const landscape = imgSrcs.filter(src => photoOrientation.get(src) === 'l');
       const pool = landscape.length ? landscape : imgSrcs;
       usedHeroBgImages.push(pool[0]);
+      const revision = galleryRevision;
       function display(i) {
-        if (i >= pool.length) return;
+        if (revision !== galleryRevision || i >= pool.length) return;
         loadImageWithRetry(pool[i], () => {
+          if (revision !== galleryRevision) return;
           heroBgEl.style.backgroundImage = "url('" + pool[i] + "')";
         }, () => display(i + 1), 2, 1000);
       }
@@ -5510,48 +5510,219 @@
       return srcs;
     }
 
-    function loadAllGalleries() {
-      const parisGallery = document.getElementById('parisGallery');
-      const parisEmpty = document.getElementById('parisEmpty');
-      const studioGallery = document.getElementById('studioGallery');
-      const studioEmpty = document.getElementById('studioEmpty');
-      const folder1Files = album('1');
-      const folder2Files = album('2');
-
-      // ── 棚拍相簿（資料夾 1）──
-      let allSlideImages = [];
-      if (folder1Files.length > 0) {
-        parisEmpty.style.display = 'none';
-        const srcs = populateGallery(parisGallery, folder1Files, '棚拍婚紗');
-        allSlideImages = allSlideImages.concat(srcs);
-        setHeroBgLandscape(document.getElementById('parisHeroBg'), srcs);
-      } else {
-        parisEmpty.style.display = '';
-        parisEmpty.textContent = '照片即將上傳，敬請期待 ✦';
+    function renderAlbums(groups, signature) {
+      if (signature === gallerySignature) return;
+      galleryRevision++;
+      if (lightbox.classList.contains('active')) closeLightbox();
+      currentImages = [];
+      for (const el of [lightboxSlideA, lightboxSlideB]) el.removeAttribute('src');
+      for (const src of Object.keys(preloadCache)) delete preloadCache[src];
+      usedHeroBgImages.length = 0;
+      photoOrientation.clear();
+      const slides = [];
+      for (const [id,page,label] of [['1','paris','棚拍婚紗'],['2','studio','外景婚紗']]) {
+        const files = groups[id];
+        const gallery = document.getElementById(page+'Gallery');
+        const empty = document.getElementById(page+'Empty');
+        const bg = document.getElementById(page+'HeroBg');
+        gallery.replaceChildren();
+        bg.style.backgroundImage = '';
+        empty.style.display = files.length ? 'none' : '';
+        empty.textContent = '照片即將上傳，敬請期待 ✦';
+        for (const f of files) photoOrientation.set(f.src, f.direction);
+        const sources = populateGallery(gallery, files.slice(), label);
+        slides.push(...sources);
+        setHeroBgLandscape(bg, sources);
       }
-
-      // ── 外景相簿（資料夾 2）──
-      if (folder2Files.length > 0) {
-        studioEmpty.style.display = 'none';
-        const srcs = populateGallery(studioGallery, folder2Files, '外景婚紗');
-        allSlideImages = allSlideImages.concat(srcs);
-        setHeroBgLandscape(document.getElementById('studioHeroBg'), srcs);
-      } else {
-        studioEmpty.style.display = '';
-        // 沒有外景照片時用棚拍照片做 hero 背景
-        const parisSrcs = Array.from(parisGallery.querySelectorAll('img')).map(img => img.src);
-        if (parisSrcs.length > 0) {
-          setHeroBgLandscape(document.getElementById('studioHeroBg'), parisSrcs);
-        }
-      }
-
-      // ── 首頁輪播 ──
-      if (allSlideImages.length > 0) {
-        heroSlideshow.setImages(allSlideImages);
-      }
+      heroSlideshow.setImages(slides);
+      gallerySignature = signature;
     }
 
-    loadAllGalleries();
+    // 既有照片沿用站內壓縮圖，是否顯示一律以當次 Drive 清單為準。
+    const bundledPhotos = {
+      "d85749e72d9253de7134cbdd": "1-9",
+      "b0609244076d8172d3c2a944": "1-8",
+      "c28eaa046a1c8dd30eb928df": "1-21",
+      "2ac419d1cc6ee8eda81a9c55": "1-20",
+      "6bbc3ff0a9776b2c0f3e1ea9": "1-18",
+      "6865fe8664e92bf32589b998": "1-19",
+      "3dd9ff685e9df9329def482c": "1-14",
+      "323828900ad33bd39c3284dd": "1-15",
+      "3caf41de046427e938204946": "1-17",
+      "df285ae9db9f4230b467ead3": "1-16",
+      "18faee2ed72bcb7e47b25fbc": "1-12",
+      "d38b2c34825c1ab2b05e4658": "1-13",
+      "d905b72aa31a8a4231a9b94b": "1-11",
+      "8c53f4e4b2edcb18e2d615da": "1-10",
+      "e91c333b58d82091251aa067": "1-5",
+      "5ac6d7ca6f07b2575f2e1f17": "1-4",
+      "3ed71a244ba73f71c6a830f7": "1-6",
+      "1797da39fe3d675b4e9f715f": "1-7",
+      "83ee654b45c5c1403af9317c": "1-3",
+      "90bebd11c184476ab432e5e6": "1-2",
+      "415e442c44ac6cc00e4a3c29": "1-1",
+      "469d44ac4162c504401f59bb": "2-40",
+      "02938fd7ff1ed8144f743c97": "2-22",
+      "3b05be40e1142a9d5c6e7538": "2-36",
+      "437ff63e25c65da55327a423": "2-6",
+      "9b2ca39e6e56ed4fac006abe": "2-7",
+      "aec8ba81190f17056a5534a1": "2-37",
+      "ca6258f142f1b5ab9b592dc1": "2-23",
+      "962a498efca59459314fb6e8": "2-35",
+      "1d9b4f10efee0f690ccb7808": "2-21",
+      "e9f3b7ef65df9685d5ee6bfa": "2-5",
+      "be868f4708a5e09d37caf1dc": "2-4",
+      "905b43f6950c8d8f00371ec0": "2-20",
+      "15d9a9b5c96c265f797ce328": "2-34",
+      "6ce5209b9e203b80e21b80c3": "2-18",
+      "989f01a366897cfd0670086b": "2-30",
+      "a7b3e811e00dc9154af51654": "2-24",
+      "c3a4f5f95eeaefca07456996": "2-1",
+      "35b1bd5fc9361ac3c96360d7": "2-25",
+      "9361daba9e12122dc8653a17": "2-31",
+      "29f0cb9e3e9718909e181987": "2-19",
+      "c3c56dfab9cd900f03a26e3b": "2-27",
+      "8986718f4b111d6c96677ba3": "2-33",
+      "8035ac2d8dcf9fc0d5e91b8c": "2-3",
+      "4d331015deb5a87d70c40bd6": "2-2",
+      "2a13c9fdbd15ee0c00a8e603": "2-32",
+      "879915e97c7afa6668ae7b1f": "2-26",
+      "55afcdbc7d13334ce58993b4": "2-17",
+      "15b1bf776989a3bce42e54a7": "2-16",
+      "0659c58e78fc6ad3123e4435": "2-14",
+      "ba8ca0fb2da0bd1a1075628d": "2-28",
+      "d2001ad8beac431614827568": "2-29",
+      "096a2384458faa7cd2ee8f09": "2-15",
+      "a220a6fe4103fa186cc3ba45": "2-39",
+      "0b0ce70a4e164a2ed584efcd": "2-11",
+      "2fc45ee57eab5eece188f729": "2-9",
+      "7c3d6ec0e3fc93cd5c61743e": "2-8",
+      "be59fd2c046d93c9c394c80a": "2-10",
+      "bc683585ddbb47ed5364140d": "2-38",
+      "0854e852ce511a3a812ecdec": "2-12",
+      "dea558ea5a6c6e13c9e1f2fb": "2-13"
+};
+    const livePhotos = new Map();
+    const cacheName = 'wedding-preview-v1';
+    const validKey = /^[a-f0-9]{64}$/;
+    async function albumRequest(fields) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      try {
+        const res = await fetch(SEAT_SCRIPT_URL, {
+          method:'POST', credentials:'omit', referrerPolicy:'no-referrer',
+          body:new URLSearchParams(fields), signal:controller.signal
+        });
+        if (!res.ok) throw Error('HTTP '+res.status);
+        const data = await res.json();
+        if (data.error) throw Error('圖片服務忙碌');
+        return data;
+      } finally { clearTimeout(timeout); }
+    }
+
+    async function loadPreview(group, item, cache) {
+      const {token} = item;
+      const key = new URL('preview/'+token, location.href).href;
+      let blob;
+      try { blob = await (await cache?.match(key))?.blob(); } catch (_) {}
+      if (!blob) {
+        const {type,body} = await albumRequest({action:'photo',group,token});
+        if (!['image/jpeg','image/png','image/webp'].includes(type) || !body) throw Error('格式錯誤');
+        const bin = atob(body);
+        const bytes = new Uint8Array(bin.length);
+        for (let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+        blob = new Blob([bytes],{type});
+      }
+      const src = URL.createObjectURL(blob);
+      const img = new Image();
+      img.src = src;
+      try {
+        await img.decode();
+        livePhotos.set(token,{src,thumb:src,direction:img.naturalWidth>img.naturalHeight?'l':'p'});
+      } catch (e) {
+        URL.revokeObjectURL(src);
+        await cache?.delete(key);
+        throw e;
+      }
+      try { await cache?.put(key,new Response(blob)); } catch (_) {}
+    }
+
+    let refreshing=false;
+    let lastChecked=0;
+    async function refreshPhotos() {
+      if (refreshing || document.hidden || Date.now()-lastChecked<15000) return;
+      refreshing=true;
+      try {
+        const {albums} = await albumRequest({action:'albums'});
+        const groups=['1','2'];
+        if (!groups.every(k=>Array.isArray(albums?.[k]) && albums[k].every(i=>
+            validKey.test(i.token) && validKey.test(i.content) && ['l','p'].includes(i.direction)))) throw Error('索引不完整');
+        const active = new Set();
+        const todo=[];
+        for (const k of groups) for (const item of albums[k]) {
+          active.add(item.token);
+          const local=bundledPhotos[item.content.slice(0,24)];
+          if (local) {
+            const base='photos/'+local;
+            livePhotos.set(item.token,{src:base+'.webp',thumb:base+'-s.webp',direction:item.direction});
+          } else if (!livePhotos.has(item.token)) todo.push([k,item]);
+        }
+        for (const [token,file] of livePhotos) {
+          if (active.has(token)) continue;
+          if (file.src.startsWith('blob:')) URL.revokeObjectURL(file.src);
+          livePhotos.delete(token);
+        }
+        function draw() {
+          const result={'1':[],'2':[]};
+          const signature=[];
+          for (const k of groups) for (const {token} of albums[k]) {
+            if (!livePhotos.has(token)) continue;
+            result[k].push(livePhotos.get(token));
+            signature.push(k+token);
+          }
+          if (signature.length || !active.size || gallerySignature) renderAlbums(result,JSON.stringify(signature));
+        }
+        draw();
+        let cache;
+        try {
+          cache=await caches.open(cacheName);
+          for (const req of await cache.keys()) if (!active.has(req.url.split('/').pop())) await cache.delete(req);
+        } catch (_) {}
+        async function worker() {
+          while (todo.length) {
+            const [group,item]=todo.shift();
+            try {
+              await loadPreview(group,item,cache);
+              if (!gallerySignature || gallerySignature==='[]') draw();
+            } catch (_) { console.warn('照片尚未就緒，下次同步會重試'); }
+          }
+        }
+        await Promise.all(Array.from({length:Math.min(3,todo.length)},worker));
+        draw();
+        for (const [k,id] of [['1','parisEmpty'],['2','studioEmpty']]) {
+          const el=document.getElementById(id);
+          if (albums[k].length && !albums[k].some(i=>livePhotos.has(i.token))) {
+            el.style.display='';
+            el.textContent='照片處理中，稍後會自動重試';
+          }
+        }
+      } catch (error) {
+        console.warn('相簿同步失敗，稍後重試',error);
+        if (!gallerySignature) for (const id of ['parisEmpty','studioEmpty']) {
+          const el=document.getElementById(id);
+          el.style.display='';
+          el.textContent='相簿暫時無法載入，稍後會自動重試';
+        }
+      } finally {
+        refreshing=false;
+        lastChecked=Date.now();
+      }
+    }
+    refreshPhotos();
+    setInterval(refreshPhotos,90000);
+    document.addEventListener('visibilitychange',refreshPhotos);
+    window.addEventListener('online',refreshPhotos);
+
 
     // ===== 座位查詢系統（全新重寫） =====
     ;(function SeatSearchModule() {
