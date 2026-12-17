@@ -268,6 +268,10 @@
       letter-spacing: 1px;
     }
 
+    #seatSubmit { background:#90445e; border:none; border-radius:28px; color:white; padding:0 1rem; font:inherit; cursor:pointer; white-space:nowrap; }
+    #seatSubmit:disabled { opacity:.65; }
+    .seat-search-box { display:flex; gap:.5rem; }
+    #seatSearchInputWrap, #seatSearchInput { flex:1; min-width:0; }
     .seat-search-box {
       padding: 1.2rem 2rem;
       position: relative;
@@ -4570,16 +4574,17 @@
       <div class="seat-search-box">
         <div class="seat-search-input-wrap" id="seatSearchInputWrap">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input class="seat-search-input" id="seatSearchInput" type="text" inputmode="search" placeholder="請輸入賓客姓名..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+          <input class="seat-search-input" id="seatSearchInput" type="text" inputmode="search" placeholder="請輸入完整姓名" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
           <div class="seat-search-clear" id="seatSearchClear" role="button" tabindex="0">
             <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </div>
         </div>
+        <button id="seatSubmit" type="button">查詢</button>
       </div>
-      <div class="seat-results" id="seatResults">
+      <div class="seat-results" id="seatResults" aria-live="polite">
         <div class="seat-results-empty">
           <span class="hint-icon">🔍</span>
-          輸入姓名即可查詢您的座位
+          輸入完整姓名，再按「查詢」
         </div>
       </div>
     </div>
@@ -4634,11 +4639,7 @@
     })();
 
     // ============================================================
-    //  設定：請把你部署的 Google Apps Script 網址貼在這裡
-    //  （參考 google-apps-script.js 檔案裡的部署步驟）
-    // ============================================================
-    const DRIVE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxE2KWukJQU7e3QNVoR0iwkOyhXnzV6hmlXFI8cfyI5uIYP6DXKSLdiwONytN1-xbKpMQ/exec';  // ← 貼上你的 Apps Script 網址
-    const SEAT_SCRIPT_URL  = DRIVE_SCRIPT_URL + '?action=seats';  // 共用同一個部署，用 ?action=seats 區分
+    const SEAT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxoj3yPmDthVLS-ofwu5nrbhC8KQCIzIfDTJk3hiopjUMjcc9HLG1WwlbMyVnKlUhFqfA/exec';
 
     // ===== 圖片載入重試工具 =====
     function loadImageWithRetry(src, onSuccess, onError, maxRetries, retryDelay) {
@@ -5573,46 +5574,23 @@
         return;
       }
 
-      // ── 座位快取 ──
-      const SEAT_CACHE_KEY = 'wedding_seat_cache_v1';
-      const SEAT_CACHE_TTL = 10 * 60 * 1000; // 10 分鐘
-
-      function saveSeatCache(data) {
-        try {
-          localStorage.setItem(SEAT_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: data }));
-        } catch(e) {}
+      try { localStorage.removeItem('wedding_seat_cache_v1'); } catch (_) {}
+      const submit = document.getElementById('seatSubmit');
+      let pending;
+      function cancelSearch() {
+        if (pending) pending.abort();
+        pending = null;
+        submit.disabled = false;
       }
-
-      function loadSeatCache() {
-        try {
-          var raw = localStorage.getItem(SEAT_CACHE_KEY);
-          if (!raw) return null;
-          var cache = JSON.parse(raw);
-          if (Date.now() - cache.ts > SEAT_CACHE_TTL) return null;
-          return cache.data;
-        } catch(e) { return null; }
-      }
-
-      // ── 狀態 ──
-      let seatData       = null;   // { tableName: [guestName, ...], ... }
-      let isLoading      = false;
-      let hasError       = false;
       let isOpen         = false;
       let isComposing    = false;
-      let debounceTimer  = null;
-      let focusTimer     = null;
-      const DEBOUNCE_MS  = 200;
-
+      let focusTimer;
       // ── 工具函式 ──
       function escHtml(s) {
         const d = document.createElement('div');
         d.appendChild(document.createTextNode(s));
         return d.innerHTML;
       }
-      function escRegex(s) {
-        return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      }
-
       // ── 開啟 Modal ──
       function open() {
         if (isOpen) return;
@@ -5626,14 +5604,14 @@
             $input.focus({ preventScroll: true });
           }
         }, 450);
-        // 若背景預載尚未完成，才觸發載入
-        if (!seatData && !isLoading && !hasError) loadData();
       }
 
       // ── 關閉 Modal ──
       function close() {
         if (!isOpen) return;
         isOpen = false;
+        clearInput();
+        isComposing = false;
         clearTimeout(focusTimer);
         $overlay.classList.remove('active');
         document.body.style.overflow = '';
@@ -5642,6 +5620,7 @@
 
       // ── 清除輸入 ──
       function clearInput() {
+        cancelSearch();
         $input.value = '';
         $clearBtn.classList.remove('visible');
         renderDefault();
@@ -5651,21 +5630,12 @@
         }, 10);
       }
 
-      // ── 觸發搜尋（帶 debounce）──
-      function scheduleSearch() {
-        var val = ($input.value || '').trim();
-        $clearBtn.classList.toggle('visible', val.length > 0);
-        clearTimeout(debounceTimer);
-        if (!val) { renderDefault(); return; }
-        debounceTimer = setTimeout(function() { doSearch(val); }, DEBOUNCE_MS);
-      }
-
       // ── 渲染：預設提示 ──
       function renderDefault() {
         $results.innerHTML =
           '<div class="seat-results-empty">' +
             '<span class="hint-icon">🔍</span>' +
-            '輸入姓名即可查詢您的座位' +
+            '輸入完整姓名，再按「查詢」' +
           '</div>';
       }
 
@@ -5685,72 +5655,6 @@
           escHtml(msg || '載入座位資料失敗，請稍後再試') +
           '</div>';
       }
-
-      // ── 載入座位資料 ──
-      function loadData(opts) {
-        var silent = opts && opts.silent; // 背景預載時不顯示 loading UI
-        if (!SEAT_SCRIPT_URL) {
-          hasError = true;
-          if (!silent) renderError('座位查詢功能尚未設定，請聯繫新人');
-          return;
-        }
-
-        // 優先使用快取
-        var cached = loadSeatCache();
-        if (cached && !seatData) {
-          seatData = cached;
-          hasError = false;
-          if (isOpen) {
-            var val = ($input.value || '').trim();
-            if (val) doSearch(val); else renderDefault();
-          }
-        }
-
-        isLoading = true;
-        if (!silent && !seatData) renderLoading();
-
-        fetch(SEAT_SCRIPT_URL)
-          .then(function(res) {
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            return res.text();
-          })
-          .then(function(text) {
-            var data;
-            try { data = JSON.parse(text); }
-            catch(e) { throw new Error('回應非 JSON 格式，可能 Apps Script 尚未正確部署'); }
-
-            if (data.error) throw new Error(data.error);
-
-            // 檢查是否回傳的是圖片資料而非座位資料
-            var keys = Object.keys(data);
-            if (keys.length > 0 && Array.isArray(data[keys[0]]) &&
-                data[keys[0]].length > 0 && data[keys[0]][0].id) {
-              throw new Error('回傳的是圖片資料，?action=seats 參數未被處理。請確認 Apps Script 已更新並重新部署');
-            }
-
-            seatData = data;
-            hasError = false;
-            saveSeatCache(data);
-            if (isOpen) {
-              var val = ($input.value || '').trim();
-              if (val) doSearch(val); else renderDefault();
-            }
-          })
-          .catch(function(err) {
-            console.error('座位資料載入失敗:', err);
-            // 如果已有快取資料就不覆蓋為錯誤狀態
-            if (!seatData) {
-              hasError = true;
-              if (!silent) renderError(err.message);
-            }
-          })
-          .finally(function() {
-            isLoading = false;
-          });
-      }
-
-      // ── 頁面載入後背景預載座位資料 ──
-      setTimeout(function() { if (!seatData && !isLoading) loadData({ silent: true }); }, 2000);
 
       // ── 宴會場桌位配置 ──
       var TABLE_LAYOUT = [
@@ -5920,98 +5824,38 @@
         return html;
       }
 
-      // ── 姓名匹配（支援「/」分隔的複合姓名）──
-      function nameMatches(guestEntry, query) {
-        if (guestEntry === query) return true;
-        if (guestEntry.indexOf('/') === -1) return false;
-        var parts = guestEntry.split('/');
-        for (var p = 0; p < parts.length; p++) {
-          if (parts[p].trim() === query) return true;
-        }
-        return false;
-      }
-
-      // ── 執行搜尋 ──
-      function doSearch(query) {
-        if (!seatData) {
-          if (hasError) renderError();
-          else if (isLoading) renderLoading();
+      async function doSearch() {
+        const query = $input.value.trim();
+        if (pending || isComposing) return;
+        const name = query.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
+        if (name.length < 2 || name.length > 64) return renderError('請輸入完整姓名');
+        const request = pending = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 20000);
+        submit.disabled = true;
+        renderLoading();
+        let tableResults;
+        try {
+          const bytes = new TextEncoder().encode('wedding-0426:' + name);
+          const hash = await crypto.subtle.digest('SHA-256', bytes);
+          const key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+          const response = await fetch(SEAT_SCRIPT_URL, {
+            method:'POST', body:new URLSearchParams({key}), credentials:'omit',
+            referrerPolicy:'no-referrer', signal:request.signal
+          });
+          if (!response.ok) throw Error();
+          tableResults = (await response.json()).tables;
+          if (!Array.isArray(tableResults) || !tableResults.every(r =>
+            Number.isInteger(r.count) && r.count > 0 && findTablePosition(r.table)?.name === r.table)) throw Error();
+          if (request !== pending) return;
+        } catch (_) {
+          if (request === pending) renderError('暫時無法查詢，請再按一次「查詢」或聯繫新人');
           return;
+        } finally {
+          clearTimeout(timeout);
+          if (request === pending) { pending = null; submit.disabled = false; }
         }
-
-        // 第一步：按桌聚合同名結果
-        // tableResults = [ { table, count, companions }, ... ]
-        var tableResults = [];
-        var entries = Object.entries(seatData);
-        for (var i = 0; i < entries.length; i++) {
-          var tableName = entries[i][0];
-          var guests    = entries[i][1];
-          var count     = 0;
-          for (var j = 0; j < guests.length; j++) {
-            if (nameMatches(guests[j], query)) count++;
-          }
-          if (count > 0) {
-            // 收集同桌的其他賓客（去掉自己的名字）
-            // HIDDEN_FROM_COMPANIONS：可被搜尋到，但不會出現在別人的同桌賓客列表中
-            var HIDDEN_FROM_COMPANIONS = ['黃裕仁','黎氏翠'];
-            var companions = [];
-            var companionCounts = {};
-            for (var j = 0; j < guests.length; j++) {
-              var entry = guests[j];
-              if (nameMatches(entry, query)) {
-                // 複合姓名（如「蘇琬仙/黃合永」）：拆分後把非搜尋者的名字加入同桌列表
-                if (entry.indexOf('/') !== -1) {
-                  var parts = entry.split('/');
-                  for (var p = 0; p < parts.length; p++) {
-                    var name = parts[p].trim();
-                    if (name !== query && HIDDEN_FROM_COMPANIONS.indexOf(name) === -1) {
-                      if (companions.indexOf(name) === -1) companions.push(name);
-                      companionCounts[name] = (companionCounts[name] || 0) + 1;
-                    }
-                  }
-                }
-                continue; // 跳過自己
-              }
-              // 非匹配條目：加入同桌賓客
-              if (HIDDEN_FROM_COMPANIONS.indexOf(entry) !== -1) continue;
-              if (entry.indexOf('/') !== -1) {
-                // 拆分複合姓名，逐一加入（排除隱藏名單與重複）
-                var parts = entry.split('/');
-                for (var p = 0; p < parts.length; p++) {
-                  var name = parts[p].trim();
-                  if (name && HIDDEN_FROM_COMPANIONS.indexOf(name) === -1) {
-                    if (companions.indexOf(name) === -1) companions.push(name);
-                    companionCounts[name] = (companionCounts[name] || 0) + 1;
-                  }
-                }
-              } else {
-                if (companions.indexOf(entry) === -1) companions.push(entry);
-                companionCounts[entry] = (companionCounts[entry] || 0) + 1;
-              }
-            }
-            // 計算全桌人數（排除隱藏名單）
-            var visibleTotal = 0;
-            for (var j2 = 0; j2 < guests.length; j2++) {
-              if (HIDDEN_FROM_COMPANIONS.indexOf(guests[j2]) === -1) visibleTotal++;
-            }
-            tableResults.push({ table: tableName, count: count, companions: companions, companionCounts: companionCounts, totalGuests: visibleTotal });
-          }
-        }
-
-        if (tableResults.length === 0) {
-          // 判斷查詢是否含中文字元（排除 IME 拼音輸入中的狀態）
-          var hasChinese = /[\u4e00-\u9fff]/.test(query);
-          if (hasChinese) {
-            $results.innerHTML =
-              '<div class="seat-results-empty">' +
-                '<span class="hint-icon">😔</span>' +
-                '找不到「' + escHtml(query) + '」的座位資訊<br>' +
-                '<span style="font-size:0.8rem;color:var(--text-light);">請確認姓名是否正確，或聯繫新人</span>' +
-              '</div>';
-          } else {
-            // IME 拼音輸入中，顯示預設提示
-            renderDefault();
-          }
+        if (!tableResults.length) {
+          $results.innerHTML = '<div class="seat-results-empty">找不到「' + escHtml(query) + '」的座位資訊<br>請確認完整姓名或聯繫新人</div>';
           return;
         }
 
@@ -6021,44 +5865,16 @@
         var html = '';
 
         if (multiTable) {
-          html += '<div class="seat-disambig-hint">⚠️ 有多桌出現「' + escHtml(query) + '」，請依同桌賓客確認您的桌位</div>';
+          html += '<div class="seat-disambig-hint">⚠️ 有多桌出現「' + escHtml(query) + '」，請聯繫新人確認您的桌位</div>';
         }
 
         for (var k = 0; k < tableResults.length; k++) {
           var r = tableResults[k];
-          var highlighted = escHtml(query).replace(
-            new RegExp('(' + escRegex(query) + ')', 'g'),
-            '<mark>$1</mark>'
-          );
-
+          const highlighted = '<mark>' + escHtml(query) + '</mark>';
           // 人數標示（含本人）：count 是同名出現次數，代表此人 + 同行人數
           var partyLabel = '';
           if (r.count > 1) {
             partyLabel = '<span class="seat-result-party">👥 共 ' + r.count + ' 位（含同行賓客）</span>';
-          }
-
-          // 同桌賓客列表（幫助辨識 & 確認桌位）
-          var companionHtml = '';
-          if (r.companions.length > 0) {
-            var showCompanions = multiTable || r.companions.length <= 10;
-            if (showCompanions) {
-              companionHtml = '<div class="seat-result-companions">';
-              companionHtml += '<span class="companions-label">同桌賓客：</span>';
-              var displayList = r.companions.slice(0, 8);
-              companionHtml += '<span class="companions-names">';
-              for (var c = 0; c < displayList.length; c++) {
-                if (c > 0) companionHtml += '、';
-                companionHtml += escHtml(displayList[c]);
-                var cnt = r.companionCounts[displayList[c]];
-                if (cnt > 1) companionHtml += ' ×' + cnt;
-              }
-              if (r.companions.length > 8) {
-                companionHtml += '⋯等 ' + r.companions.length + ' 位';
-              }
-              companionHtml += '</span>';
-              companionHtml += '<span class="companions-total">（全桌共 ' + r.totalGuests + ' 人）</span>';
-              companionHtml += '</div>';
-            }
           }
 
           html +=
@@ -6069,7 +5885,6 @@
                 escHtml(r.table) +
                 '<span class="tap-hint">▸ 路線</span>' +
               '</div>' +
-              companionHtml +
             '</div>';
         }
 
@@ -6224,24 +6039,17 @@
 
       $input.addEventListener('compositionend', function() {
         isComposing = false;
-        // 組字結束後立即搜尋
-        scheduleSearch();
       });
-
-      // ── input 即時搜尋 ──
       $input.addEventListener('input', function() {
-        // 不再阻擋 IME 組字中的搜尋，讓部分姓名也能即時顯示結果
-        scheduleSearch();
+        cancelSearch();
+        $clearBtn.classList.toggle('visible', !!$input.value);
+        renderDefault();
       });
-
-      // ── Enter 鍵也可觸發搜尋（防止表單提交 & 明確觸發）──
+      submit.addEventListener('click', doSearch);
       $input.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !isComposing && !e.isComposing && e.keyCode !== 229) {
           e.preventDefault();
-          clearTimeout(debounceTimer);
-          var val = ($input.value || '').trim();
-          $clearBtn.classList.toggle('visible', val.length > 0);
-          if (val) doSearch(val); else renderDefault();
+          doSearch();
         }
       });
 
